@@ -105,6 +105,9 @@ e2e -t single-gpu -v -x
 # Generate HTML report
 e2e -t single-gpu --html report.html
 
+# Write a JUnit XML report (CI systems collect this)
+e2e -t single-gpu --junitxml=reports/xunit.xml
+
 # Target a specific cluster
 e2e -t single-gpu --kubeconfig ~/.kube/config --namespace my-test-ns
 
