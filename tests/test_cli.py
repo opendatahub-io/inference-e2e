@@ -17,16 +17,46 @@ from conformance.config import load_testcase
 
 @pytest.mark.parametrize("auth_args", [[], ["--disable-auth"], ["--bearer-token", "provided-token"]])
 def test_auth_options_are_forwarded_to_pytest(monkeypatch, auth_args):
+    cmd = run_cli(monkeypatch, "-t", "single-gpu-smoke", *auth_args)
+    assert all(arg in cmd for arg in auth_args)
+    assert "--service-account-auth" not in cmd
+
+
+def run_cli(monkeypatch, *argv: str) -> list[str]:
+    """Run the CLI with argv, stub out pytest, return the forwarded command."""
     import conformance.cli as cli
 
-    commands = []
-    monkeypatch.setattr(sys, "argv", ["llm-d-e2e", "-t", "single-gpu-smoke", *auth_args])
+    commands: list[list[str]] = []
+    monkeypatch.setattr(sys, "argv", ["llm-d-e2e", *argv])
     monkeypatch.setattr(cli, "_run_pytest", lambda cmd: commands.append(cmd) or 0)
     with pytest.raises(SystemExit) as result:
         cli.main()
     assert result.value.code == 0
-    assert all(arg in commands[0] for arg in auth_args)
-    assert "--service-account-auth" not in commands[0]
+    return commands[0]
+
+
+def test_junitxml_is_forwarded_to_pytest(monkeypatch):
+    """--junitxml must reach the pytest argv so CI can collect the report."""
+    cmd = run_cli(monkeypatch, "-t", "single-gpu-smoke", "--junitxml", "/app/results/inference-e2e_xunit.xml")
+    assert "--junitxml=/app/results/inference-e2e_xunit.xml" in cmd
+
+
+def test_junitxml_dash_prefixed_path_stays_single_token(monkeypatch):
+    """Dash-prefixed names must stay inside the --junitxml=<path> token.
+
+    The ``=`` form is required for names such as ``-report.xml`` (values
+    like ``-1`` or a lone ``-`` parse fine as separate arguments); the
+    forwarded argv must preserve that single token for pytest.
+    """
+    cmd = run_cli(monkeypatch, "-t", "single-gpu-smoke", "--junitxml=-report.xml")
+    assert "--junitxml=-report.xml" in cmd
+    assert "-report.xml" not in cmd
+
+
+def test_junitxml_defaults_to_omitted(monkeypatch):
+    """Without --junitxml the pytest argv stays clean (no empty path)."""
+    cmd = run_cli(monkeypatch, "-t", "single-gpu-smoke")
+    assert not [a for a in cmd if a.startswith("--junitxml")]
 
 
 def test_setup_manifests_removes_stale_files(tmp_path, monkeypatch):

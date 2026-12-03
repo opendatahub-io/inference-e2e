@@ -16,7 +16,8 @@ needs ``--endpoint`` or auto-detect), cache (PVC download only).
 
 Other notable flags: ``--mock`` (simulator; default image
 ``DEFAULT_MOCK_IMAGE``), ``--render-image``, auth/pull-secret, PVC storage,
-P/D node selectors, GuideLLM image, ``--html`` / ``--fail-fast`` / 6h timeout.
+P/D node selectors, GuideLLM image, ``--html`` / ``--junitxml`` /
+``--fail-fast`` / 6h timeout.
 """
 
 from __future__ import annotations
@@ -84,6 +85,12 @@ def main():
     parser.add_argument("--verbose", "-v", action="store_true", help="Verbose output")
     parser.add_argument("--fail-fast", "-x", action="store_true", help="Stop on first failure")
     parser.add_argument("--html", default="", help="Generate HTML report at path")
+    parser.add_argument(
+        "--junitxml",
+        default="",
+        metavar="PATH",
+        help="Write JUnit XML report to path; dash-prefixed paths need --junitxml=PATH",
+    )
 
     # Utility subcommands
     parser.add_argument("--list-testcases", action="store_true", help="List available test cases")
@@ -169,6 +176,11 @@ def main():
         pytest_args.append("-x")
     if args.html:
         pytest_args.extend(["--html", args.html, "--self-contained-html"])
+    if args.junitxml:
+        # Single-token form: pytest's argparse exits with "expected one
+        # argument" when a dash-prefixed name like -report.xml is passed as
+        # a separate value; the = form is required for those.
+        pytest_args.append(f"--junitxml={args.junitxml}")
 
     pytest_args.extend(["--tb", "short", "--timeout", "21600"])
 
