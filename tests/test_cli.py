@@ -59,6 +59,20 @@ def test_junitxml_defaults_to_omitted(monkeypatch):
     assert not [a for a in cmd if a.startswith("--junitxml")]
 
 
+def test_junit_suite_name_is_forwarded_to_pytest(monkeypatch):
+    """--junit-suite-name must reach the pytest argv so CI gets a named suite."""
+    cmd = run_cli(monkeypatch, "-t", "single-gpu-smoke", "--junit-suite-name", "inference-e2e")
+    assert "junit_suite_name=inference-e2e" in cmd
+    assert cmd[cmd.index("junit_suite_name=inference-e2e") - 1] == "-o"
+
+
+def test_junit_suite_name_defaults_to_omitted(monkeypatch):
+    """Without --junit-suite-name pytest keeps its own 'pytest' suite name."""
+    cmd = run_cli(monkeypatch, "-t", "single-gpu-smoke")
+    assert not [a for a in cmd if a.startswith("junit_suite_name=")]
+    assert "-o" not in cmd
+
+
 def test_setup_manifests_removes_stale_files(tmp_path, monkeypatch):
     """Switching manifest branches must remove stale files from the previous branch."""
     import shutil

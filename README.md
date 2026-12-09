@@ -108,6 +108,9 @@ e2e -t single-gpu --html report.html
 # Write a JUnit XML report (CI systems collect this)
 e2e -t single-gpu --junitxml=reports/xunit.xml
 
+# Name the JUnit XML root suite (CI groups results by suite name)
+e2e -t single-gpu --junitxml=reports/xunit.xml --junit-suite-name=inference-e2e
+
 # Target a specific cluster
 e2e -t single-gpu --kubeconfig ~/.kube/config --namespace my-test-ns
 

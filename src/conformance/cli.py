@@ -17,7 +17,7 @@ needs ``--endpoint`` or auto-detect), cache (PVC download only).
 Other notable flags: ``--mock`` (simulator; default image
 ``DEFAULT_MOCK_IMAGE``), ``--render-image``, auth/pull-secret, PVC storage,
 P/D node selectors, GuideLLM image, ``--html`` / ``--junitxml`` /
-``--fail-fast`` / 6h timeout.
+``--junit-suite-name`` / ``--fail-fast`` / 6h timeout.
 """
 
 from __future__ import annotations
@@ -90,6 +90,12 @@ def main():
         default="",
         metavar="PATH",
         help="Write JUnit XML report to path; dash-prefixed paths need --junitxml=PATH",
+    )
+    parser.add_argument(
+        "--junit-suite-name",
+        default="",
+        metavar="NAME",
+        help="Root suite name in the JUnit XML report (default: pytest's 'pytest')",
     )
 
     # Utility subcommands
@@ -181,6 +187,10 @@ def main():
         # argument" when a dash-prefixed name like -report.xml is passed as
         # a separate value; the = form is required for those.
         pytest_args.append(f"--junitxml={args.junitxml}")
+    if args.junit_suite_name:
+        # pytest's junit_suite_name ini key is the only way to name the root
+        # <testsuite> element; CI reporters group results by that name.
+        pytest_args.extend(["-o", f"junit_suite_name={args.junit_suite_name}"])
 
     pytest_args.extend(["--tb", "short", "--timeout", "21600"])
 
