@@ -5,7 +5,8 @@ flags). ``cli.py:main()`` translates user flags into pytest ``-o`` options
 and runs ``tests/test_conformance.py``.
 
 Test case selection (``pytest_generate_tests``):
-  - ``--profile`` — load a profile YAML and resolve its test case names
+  - ``--profile`` — one or more profile YAMLs (comma-separated paths);
+    cases are concatenated in order and deduplicated by name
   - ``--testcase`` — comma-separated names from ``--testcase-dir``
   - neither — run every YAML under ``--testcase-dir``
   Parametrizes the class-scoped ``tc`` fixture (one ``TestCase`` per case).
@@ -44,7 +45,7 @@ from conformance.config import (
     filter_by_names,
     load_profile,
     load_testcases_from_dir,
-    resolve_profile,
+    resolve_profiles,
 )
 from conformance.client import LLMClient
 from conformance.deployer import Deployer
@@ -55,7 +56,7 @@ log = logging.getLogger("conformance")
 
 
 def pytest_addoption(parser):
-    parser.addoption("--profile", default="", help="Profile YAML path")
+    parser.addoption("--profile", default="", help="Profile YAML path(s), comma-separated")
     parser.addoption("--testcase", default="", help="Test case name(s), comma-separated")
     parser.addoption("--testcase-dir", default="configs/testcases", help="Test case directory")
     parser.addoption("--platform", default="any", help="Platform: any, ocp, aks, gks")
@@ -81,12 +82,12 @@ def pytest_addoption(parser):
 
 def _resolve_test_cases(config) -> list[TestCase]:
     testcase_dir = config.getoption("--testcase-dir")
-    profile_path = config.getoption("--profile")
+    profile_paths = [p.strip() for p in config.getoption("--profile").split(",") if p.strip()]
     testcase_names = config.getoption("--testcase")
 
-    if profile_path:
-        profile = load_profile(profile_path)
-        cases = resolve_profile(profile, testcase_dir)
+    if profile_paths:
+        profiles = [load_profile(p) for p in profile_paths]
+        cases = resolve_profiles(profiles, testcase_dir)
     else:
         cases = load_testcases_from_dir(testcase_dir)
         if testcase_names:
