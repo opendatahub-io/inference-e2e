@@ -79,8 +79,15 @@ def _target_service_names(deployer: Deployer, tc: TestCase, test_mode: str) -> l
     return deployer.manifest_service_names(tc)
 
 
-def _require_gpu(deployer: Deployer, tc: TestCase, mock_mode: bool, test_mode: str) -> None:
-    if test_mode == "discover":
+def _require_gpu(
+    deployer: Deployer,
+    tc: TestCase,
+    mock_mode: bool,
+    test_mode: str,
+    *,
+    skip_gpu_check: bool = False,
+) -> None:
+    if skip_gpu_check or test_mode == "discover":
         return
     if mock_mode:
         if tc.deployment.requires_gpu:
@@ -119,10 +126,10 @@ def _check_threshold(name: str, value: float, min_value: float | None = None, ma
 class LLMDPhases:
     """Ordered llm-d conformance phases for each test case."""
 
-    def test_01_prereq(self, deployer: Deployer, tc: TestCase, mock_mode: bool, test_mode: str):
+    def test_01_prereq(self, deployer: Deployer, tc: TestCase, mock_mode: bool, test_mode: str, skip_gpu_check: bool):
         """LLMInferenceService CRD must be installed and manifest must exist."""
         _require_manifest(tc)
-        _require_gpu(deployer, tc, mock_mode, test_mode)
+        _require_gpu(deployer, tc, mock_mode, test_mode, skip_gpu_check=skip_gpu_check)
         found = deployer.check_crd_exists(LLMISVC_CRD)
         _log(f"CRD {LLMISVC_CRD}: {'found' if found else 'NOT FOUND'}")
         if not found:
@@ -137,12 +144,12 @@ class LLMDPhases:
                 )
             assert False, f"CRD {LLMISVC_CRD} not found"
 
-    def test_02_deploy(self, deployer: Deployer, tc: TestCase, test_mode: str, mock_mode: bool):
+    def test_02_deploy(self, deployer: Deployer, tc: TestCase, test_mode: str, mock_mode: bool, skip_gpu_check: bool):
         """Deploy the LLMInferenceService manifest."""
         if test_mode == "discover":
             pytest.skip("discover mode — skipping deploy")
         _require_manifest(tc)
-        _require_gpu(deployer, tc, mock_mode, test_mode)
+        _require_gpu(deployer, tc, mock_mode, test_mode, skip_gpu_check=skip_gpu_check)
         if not deployer.check_crd_exists(LLMISVC_CRD):
             pytest.skip(f"CRD {LLMISVC_CRD} not found — cannot deploy")
         _log(f"Deploying {tc.deployment.manifest_path} as '{tc.name}'")

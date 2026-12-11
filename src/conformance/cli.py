@@ -53,6 +53,11 @@ def main():
     parser.add_argument("--model", default="", help="Override model name")
     parser.add_argument("--endpoint", default="", help="Service URL for discover mode")
     parser.add_argument(
+        "--skip-gpu-check",
+        action="store_true",
+        help="Skip the GPU availability prerequisite (use when the environment is known to have GPUs)",
+    )
+    parser.add_argument(
         "--mock",
         default="",
         nargs="?",
@@ -168,10 +173,13 @@ def main():
 
     if args.disable_auth:
         pytest_args.append("--disable-auth")
+    if args.skip_gpu_check:
+        pytest_args.append("--skip-gpu-check")
     if args.nocleanup:
         pytest_args.append("--nocleanup")
     if args.verbose:
         pytest_args.append("-v")
+    pytest_args.append("-rs")  # report skip reasons — CI diagnosis
     if args.fail_fast:
         pytest_args.append("-x")
     if args.html:
