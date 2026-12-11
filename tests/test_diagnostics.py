@@ -107,7 +107,7 @@ def test_collect_diagnostics_reports_unwritable_report_dir(tmp_path):
 
 
 def test_hook_collects_once_per_test_case_on_first_failure(pytester):
-    """Run the repo's conftest: cache-aware first fails in setup, single-gpu-smoke first fails in a call."""
+    """Run the repo's conftest: cache-aware first fails in setup, the others first fail in a call."""
     repo_tests = Path(__file__).parent
     pytester.makeconftest(f"""
 import importlib.util
@@ -140,12 +140,19 @@ class TestPhases:
 """)
     # Paths outside pytester's directory would make pytest pick the repo as rootdir and skip this conftest.
     shutil.copytree(repo_tests.parent / "configs" / "testcases", pytester.path / "testcases")
+    escaping = (pytester.path / "testcases" / "single-gpu-smoke.yaml").read_text()
+    escaping = escaping.replace("name: single-gpu-smoke", "name: ../escape", 1)
+    assert "name: ../escape" in escaping
+    (pytester.path / "testcases" / "escape.yaml").write_text(escaping)
     report_dir = pytester.path / "reports"
+    sentinel = report_dir / "escape-test_03_fails" / "keep.txt"
+    sentinel.parent.mkdir(parents=True)
+    sentinel.write_text("must survive")
     result = pytester.runpytest(
         "--testcase-dir",
         "testcases",
         "--testcase",
-        "single-gpu-smoke,cache-aware",
+        "single-gpu-smoke,cache-aware,../escape",
         "--mode",
         "discover",
         "--kubeconfig",
@@ -154,9 +161,11 @@ class TestPhases:
         str(report_dir),
     )
 
-    result.assert_outcomes(passed=3, failed=4, errors=1)
+    result.assert_outcomes(passed=5, failed=6, errors=1)
     assert sorted(p.name for p in (report_dir / "diagnostics").iterdir()) == [
         "cache-aware-test_02_setup",
         "single-gpu-smoke-test_03_fails",
     ]
     assert result.stdout.str().count("Saved to ") == 2
+    assert "testcase name '../escape' is not a single path component" in result.stdout.str()
+    assert sentinel.read_text() == "must survive"

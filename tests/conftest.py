@@ -194,8 +194,15 @@ def pytest_runtest_makereport(item, call):
         diagnosed = item.config.stash.setdefault(DIAGNOSED_KEY, set())
         if tc.name not in diagnosed:
             diagnosed.add(tc.name)
-            out_dir = Path(item.config.getoption("--report-dir")) / "diagnostics" / f"{tc.name}-{item.originalname}"
-            report.sections.append(("diagnostics", collect_diagnostics(deployer.kubectl, deployer.namespace, out_dir)))
+            name = f"{tc.name}-{item.originalname}"
+            # collect_diagnostics deletes the directory first; a testcase name with "/" or ".." from a
+            # --testcase-dir YAML must not point that deletion outside <report-dir>/diagnostics.
+            if Path(name).name != name:
+                summary = f"Diagnostics not collected: testcase name {tc.name!r} is not a single path component"
+            else:
+                out_dir = Path(item.config.getoption("--report-dir")) / "diagnostics" / name
+                summary = collect_diagnostics(deployer.kubectl, deployer.namespace, out_dir)
+            report.sections.append(("diagnostics", summary))
     return report
 
 
