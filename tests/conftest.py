@@ -23,6 +23,10 @@ Class-scoped fixtures (per ``tc``):
     (health + ``/v1/models``; EPP only routes inference)
   - ``scraper`` — Prometheus metrics via kubectl exec / port-forward
 
+Failure diagnostics (``pytest_runtest_makereport``): the first failing phase of
+each test case saves pod status, descriptions, events and container logs of
+the test namespace under ``<report-dir>/diagnostics/<testcase>-<phase>/``.
+
 Notable options: ``--mode`` (deploy|discover|cache), ``--mock``,
 ``--model-source``, ``--render-image``, auth/pull-secret, PVC storage,
 P/D node selectors, GuideLLM image override.
@@ -48,10 +52,14 @@ from conformance.config import (
 )
 from conformance.client import LLMClient
 from conformance.deployer import Deployer
+from conformance.diagnostics import collect_diagnostics
 from conformance.metrics import Scraper
 from conformance.report import Report
 
 log = logging.getLogger("conformance")
+
+DEPLOYER_KEY = pytest.StashKey[Deployer]()
+DIAGNOSED_KEY = pytest.StashKey[set[str]]()
 
 
 def pytest_addoption(parser):
@@ -158,6 +166,7 @@ def deployer(request) -> Deployer:
     if request.config.getoption("--mode") == "deploy" and not no_cleanup:
         for name in d.remove_stale_services():
             print(f"Deleted stale LLMInferenceService '{name}' from a previous run")
+    request.config.stash[DEPLOYER_KEY] = d
     yield d
     _teardown_deployer(d, no_cleanup)
 
@@ -169,6 +178,30 @@ def _teardown_deployer(deployer: Deployer, no_cleanup: bool) -> None:
     finally:
         if not no_cleanup:
             deployer.cleanup_pending()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """On a test case's first failing phase, save the test namespace's state for debugging.
+
+    Later failures of the same test case usually follow from the first (no pod, so no health,
+    inference or metrics), so collecting once keeps the run fast without losing the cause.
+    """
+    report = yield
+    tc = getattr(item, "callspec", None) and item.callspec.params.get("tc")
+    deployer = item.config.stash.get(DEPLOYER_KEY, None)
+    if report.failed and report.when in ("setup", "call") and isinstance(tc, TestCase) and deployer:
+        diagnosed = item.config.stash.setdefault(DIAGNOSED_KEY, set())
+        if tc.name not in diagnosed:
+            diagnosed.add(tc.name)
+            out_dir = Path(item.config.getoption("--report-dir")) / "diagnostics" / f"{tc.name}-{item.originalname}"
+            try:
+                summary = collect_diagnostics(deployer.kubectl, deployer.namespace, out_dir)
+            except OSError as e:
+                # An unwritable report dir must not turn the test failure into a pytest INTERNALERROR.
+                summary = f"Diagnostics collection failed: {e}"
+            report.sections.append(("diagnostics", summary))
+    return report
 
 
 @pytest.fixture(scope="session")
