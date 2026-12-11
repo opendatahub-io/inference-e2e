@@ -1990,3 +1990,40 @@ def test_new_testcase_script_rejects_duplicate(tmp_path, monkeypatch):
     result = subprocess.run([str(script), "dupe-test"], capture_output=True, text=True)
     assert result.returncode != 0
     assert "already exists" in result.stdout or "already exists" in result.stderr
+
+
+def test_wait_for_pods_fails_fast_on_init_container_crashloop(monkeypatch):
+    """A pod stuck in Init:CrashLoopBackOff (e.g. a storage-initializer that cannot download the model) is
+    Pending, not Running; wait_for_pods must fail fast on it instead of waiting out the timeout. Crash loops in
+    a second regular container count too; a pod waiting for its image does not."""
+    import json
+
+    from conformance.deployer import Deployer
+
+    def pod(name, init=(), containers=()):
+        def statuses(reasons):
+            return [{"name": f"c{i}", "state": {"waiting": {"reason": r}} if r else {}} for i, r in enumerate(reasons)]
+
+        return {
+            "metadata": {"name": name},
+            "status": {"initContainerStatuses": statuses(init), "containerStatuses": statuses(containers)},
+        }
+
+    pods = [
+        pod("init-crash", init=["CrashLoopBackOff"], containers=["PodInitializing"]),
+        pod("second-container-crash", containers=[None, "CrashLoopBackOff"]),
+        pod("pulling", init=[None], containers=["ContainerCreating"]),
+    ]
+    d = Deployer(namespace="test-ns")
+
+    def fake_kubectl(*args, **kwargs):
+        if args[-2:] == ("-o", "json"):
+            return json.dumps({"items": pods})
+        return "init-crash=Pending second-container-crash=Running pulling=Pending "
+
+    monkeypatch.setattr(d, "kubectl", fake_kubectl)
+    monkeypatch.setattr("conformance.deployer.time.sleep", lambda _: None)
+
+    assert d._check_crashloop("svc") == ["init-crash", "second-container-crash"]
+    with pytest.raises(RuntimeError, match="CrashLoopBackOff for svc: init-crash, second-container-crash"):
+        d.wait_for_pods("svc", timeout=600)
