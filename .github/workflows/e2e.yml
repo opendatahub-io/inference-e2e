@@ -31,6 +31,7 @@ env:
   # Cluster-internal (unreachable off-cluster); the CA bundle the CI
   # platform mounts into job pods verifies it.
   GHA_TOKEN_BROKER_URL: https://gha-broker.ci-workload-identity.svc.cluster.local
+  OIDC_AUDIENCE: https://gha-broker.ci-workload-identity.svc.cluster.local
   # Where the minted SA has LWE rights; the lwe CLI reads this env
   # (same precedence as its -namespace flag). Deployment parameter,
   # not part of the credential.
