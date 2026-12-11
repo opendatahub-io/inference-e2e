@@ -195,12 +195,7 @@ def pytest_runtest_makereport(item, call):
         if tc.name not in diagnosed:
             diagnosed.add(tc.name)
             out_dir = Path(item.config.getoption("--report-dir")) / "diagnostics" / f"{tc.name}-{item.originalname}"
-            try:
-                summary = collect_diagnostics(deployer.kubectl, deployer.namespace, out_dir)
-            except OSError as e:
-                # An unwritable report dir must not turn the test failure into a pytest INTERNALERROR.
-                summary = f"Diagnostics collection failed: {e}"
-            report.sections.append(("diagnostics", summary))
+            report.sections.append(("diagnostics", collect_diagnostics(deployer.kubectl, deployer.namespace, out_dir)))
     return report
 
 

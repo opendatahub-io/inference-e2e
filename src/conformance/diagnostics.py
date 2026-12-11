@@ -4,10 +4,16 @@
 logs of every container (init containers included) in the test namespace to a directory under
 ``--report-dir``. Collection is best effort: a kubectl call that fails records its error in the
 file it would have written and never raises, so it cannot mask the failure that triggered it.
+
+Logs are fetched per container, not with ``--all-containers``: that flag makes kubectl exit
+non-zero as soon as one container has not started (or, with ``--previous``, has not restarted),
+and ``Deployer.kubectl`` then drops the logs of the containers that did run, such as the init
+container a Pending pod is stuck in.
 """
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -21,7 +27,14 @@ def collect_diagnostics(kubectl: Callable[..., str], namespace: str, out_dir: st
     *kubectl* is ``Deployer.kubectl``: it returns stdout and raises ``RuntimeError`` with stderr on failure,
     ``subprocess.TimeoutExpired`` when the call hangs, or ``OSError`` when kubectl cannot be started.
     """
-    out = Path(out_dir)
+    try:
+        return _collect(kubectl, namespace, Path(out_dir))
+    except OSError as e:
+        # An unwritable report dir must not replace the test failure with a pytest INTERNALERROR.
+        return f"Diagnostics collection failed: {e}"
+
+
+def _collect(kubectl: Callable[..., str], namespace: str, out: Path) -> str:
     (out / "logs").mkdir(parents=True, exist_ok=True)
 
     def run(*args: str) -> str:
@@ -41,22 +54,25 @@ def collect_diagnostics(kubectl: Callable[..., str], namespace: str, out_dir: st
     for name, text in files.items():
         (out / name).write_text(text + "\n")
 
-    names = run("get", "pods", "-n", namespace, "-o", "jsonpath={.items[*].metadata.name}")
-    for pod in [] if names.startswith("ERROR: ") else names.split():
-        logs = [
-            "logs",
-            pod,
-            "-n",
-            namespace,
-            "--all-containers",
-            "--prefix",
-            "--timestamps",
-            f"--tail={LOG_TAIL_LINES}",
-        ]
-        (out / "logs" / f"{pod}.log").write_text(run(*logs) + "\n")
-        # Logs of a container's previous run exist only after a restart; record them when they do.
-        previous = run(*logs, "--previous")
-        if previous and not previous.startswith("ERROR: "):
-            (out / "logs" / f"{pod}.previous.log").write_text(previous + "\n")
+    listing = run("get", "pods", "-n", namespace, "-o", "json")
+    try:
+        items = json.loads(listing)["items"]
+    except (ValueError, KeyError):
+        (out / "logs" / "ERROR.txt").write_text(listing + "\n")
+        items = []
+    for item in items:
+        pod = item["metadata"]["name"]
+        spec, status = item.get("spec", {}), item.get("status", {})
+        restarts = {
+            s["name"]: s.get("restartCount", 0)
+            for s in status.get("initContainerStatuses", []) + status.get("containerStatuses", [])
+        }
+        for container in spec.get("initContainers", []) + spec.get("containers", []):
+            name = container["name"]
+            logs = ["logs", pod, "-n", namespace, "-c", name, "--timestamps", f"--tail={LOG_TAIL_LINES}"]
+            (out / "logs" / f"{pod}_{name}.log").write_text(run(*logs) + "\n")
+            # A previous run exists only after a restart; it holds the crash that caused it.
+            if restarts.get(name, 0) > 0:
+                (out / "logs" / f"{pod}_{name}.previous.log").write_text(run(*logs, "--previous") + "\n")
 
     return f"Saved to {out}\n\n$ kubectl get pods -o wide\n{pods}\n\n$ kubectl get events (Warning)\n{warnings or '(none)'}"
