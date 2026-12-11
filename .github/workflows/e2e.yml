@@ -1,0 +1,222 @@
+# E2E pipelines for inference-e2e: provision a real LLMWorkloadEnvironment
+# per mode, run the conformance suite in it, tear it down. Jobs run in the
+# ci-driver image (lwe + kubectl + uv + gha-token) on the unprivileged
+# check scale set; the cluster credential is minted per-run by the
+# gha-token-broker (workload identity: the job's OIDC JWT is exchanged
+# for a short-lived ServiceAccount token — no static kubeconfig secret).
+#
+# Mode tiers follow the design's authority boundary: namespace mode runs
+# on every same-repo PR; vcluster and hypershift run only when a
+# maintainer applies their label (the label event itself triggers this
+# workflow). Fork PRs run too: the audience is public config, and the
+# trust boundary is ok-to-test approval + the broker allowlist
+# (repo id + workflow ref), which refuses strangers' forks.
+name: e2e
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number }}
+  # true: a new push makes the previous run stale; environment down
+  # (if: always) cleans up, and the LWE expiration is the safety net.
+  cancel-in-progress: true
+
+permissions:
+  # The mint requires this: it lets the job request an audience-bound
+  # OIDC token from GitHub Actions, which the broker verifies.
+  id-token: write
+
+env:
+  # Cluster-internal (unreachable off-cluster); the CA bundle the CI
+  # platform mounts into job pods verifies it.
+  GHA_TOKEN_BROKER_URL: https://gha-broker.ci-workload-identity.svc.cluster.local
+  OIDC_AUDIENCE: https://gha-broker.ci-workload-identity.svc.cluster.local
+  # Where the minted SA has LWE rights; the lwe CLI reads this env
+  # (same precedence as its -namespace flag). Deployment parameter,
+  # not part of the credential.
+  LWE_NAMESPACE: ${{ github.repository == 'kylape/inference-e2e' && 'ci-kylape-inference-e2e' || 'ci-opendatahub-io-inference-e2e' }}
+  # Kueue ClusterQueue backing every LWE the workflow provisions.
+  LWE_CLUSTER_QUEUE: inference-workspaces
+  # Currenly only needed for namespace mode
+  PULL_SECRET: rhai-pull-secret
+
+jobs:
+  e2e-namespace:
+    # Bare metal: the host's RHOAI and a100s. Real GPU work — the batch
+    # testcase is simulator-based by design, so single-gpu-smoke runs
+    # without --mock for a real-model GPU pass.
+    if: github.event.action != 'labeled'
+    runs-on: opendatahub-io-inference-e2e
+    environment: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'ci-internal' || 'ci-external' }}
+    container: quay.io/klape/llm-d-ci-driver@sha256:acb89038867bf5c833f433614cd36cf792b52100be0c49f0b54701cf6799970b
+    timeout-minutes: 90
+    env:
+      LWE_NAME: e2e-${{ github.event.pull_request.number }}-ns-${{ github.run_number }}-${{ github.run_attempt }}
+      LWE_MODE: Namespace
+    steps:
+      - name: clone
+        run: |
+          set -eu
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
+          git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
+          git checkout --detach FETCH_HEAD
+      - name: environment up
+        run: |
+          set -eu
+          hack/mint-kubeconfig.sh /tmp/cluster.kc 14400
+          export KUBECONFIG=/tmp/cluster.kc
+          lwe up -mode "$LWE_MODE" -name "$LWE_NAME" -duration 4h -timeout 20m -cluster-queue "$LWE_CLUSTER_QUEUE" -pull-secret "$PULL_SECRET"
+          lwe kubeconfig -output /tmp/env.kc "$LWE_NAME"
+      - name: run suite
+        run: |
+          set -eu
+          uv sync --quiet --all-extras
+          uv run llm-d-e2e \
+            --manifest-repo https://github.com/opendatahub-io/inference-e2e-manifests.git \
+            --setup main \
+            --profile configs/profiles/smoke.yaml \
+            --kubeconfig /tmp/env.kc \
+            --namespace "env-$LWE_NAME" \
+            -x -v
+      - name: environment down
+        if: always()
+        run: |
+          set -eu
+          # Re-mint for teardown (the up-phase token may be near expiry
+          # on long suites; minting is cheap). Bail if the mint fails —
+          # there is nothing to clean up without a credential.
+          hack/mint-kubeconfig.sh /tmp/cluster.kc 600 || exit 0
+          export KUBECONFIG=/tmp/cluster.kc
+          lwe down "$LWE_NAME" || true
+
+  e2e-vcluster:
+    # RHOAI inside a vcluster with GPU passthrough; real GPU work.
+    if: >-
+      (github.event.action == 'labeled' && github.event.label.name == 'e2e-vcluster') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'e2e-vcluster'))
+    runs-on: opendatahub-io-inference-e2e
+    environment: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'ci-internal' || 'ci-external' }}
+    container: quay.io/klape/llm-d-ci-driver@sha256:acb89038867bf5c833f433614cd36cf792b52100be0c49f0b54701cf6799970b
+    timeout-minutes: 150
+    env:
+      LWE_NAME: e2e-${{ github.event.pull_request.number }}-vc-${{ github.run_number }}-${{ github.run_attempt }}
+      LWE_MODE: VCluster
+    steps:
+      - name: clone
+        run: |
+          set -eu
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
+          git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
+          git checkout --detach FETCH_HEAD
+      - name: environment up
+        run: |
+          set -eu
+          hack/mint-kubeconfig.sh /tmp/cluster.kc 14400
+          export KUBECONFIG=/tmp/cluster.kc
+          lwe up -mode "$LWE_MODE" -name "$LWE_NAME" -duration 4h -timeout 45m -cluster-queue "$LWE_CLUSTER_QUEUE" -label llm.redhat.com/application-profile=rhaii-on-xks
+          lwe kubeconfig -output /tmp/env.kc "$LWE_NAME"
+      - name: wait for platform
+        # The profile label makes the LWE operator register the vcluster
+        # with ArgoCD; the lwe-platform-rhaii-on-xks ApplicationSet installs
+        # the RHAII platform into it (~15 min). CI platform-up is exactly
+        # this wait — nothing else. The gate is the Kserve CR's Ready
+        # condition, not the bare llminferenceservices CRD: the CRD
+        # appears when the rhai-operator starts (mid-convergence), but
+        # the kserve controllers deploy only after the PostSync CR hook
+        # applies the component CRs — gating on the CRD alone races the
+        # suite against the platform.
+        run: |
+          set -eu
+          echo "waiting for the RHAII platform (ArgoCD ApplicationSet)..."
+          timeout 2400 bash -c '
+            until [ "$(kubectl --kubeconfig /tmp/env.kc get kserve default-kserve \
+              -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status}" 2>/dev/null)" = "True" ]; do
+              sleep 30
+            done'
+          echo "platform ready (Kserve Ready=True)"
+      - name: run suite
+        run: |
+          set -eu
+          uv sync --quiet --all-extras
+          uv run llm-d-e2e \
+            --manifest-repo https://github.com/opendatahub-io/inference-e2e-manifests.git \
+            --setup main \
+            --profile configs/profiles/all.yaml \
+            --kubeconfig /tmp/env.kc \
+            --skip-gpu-check \
+            --namespace "env-$LWE_NAME" \
+            -x -v
+      - name: environment down
+        if: always()
+        run: |
+          set -eu
+          hack/mint-kubeconfig.sh /tmp/cluster.kc 600 || exit 0
+          export KUBECONFIG=/tmp/cluster.kc
+          lwe down "$LWE_NAME" || true
+
+  e2e-hypershift:
+    # RHOAI inside a HyperShift hosted cluster (KubeVirt workers, no
+    # GPU in this mode); the batch testcase is simulator-based, so it
+    # needs no GPU — mock work by construction.
+    if: >-
+      (github.event.action == 'labeled' && github.event.label.name == 'e2e-hypershift') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'e2e-hypershift'))
+    runs-on: opendatahub-io-inference-e2e
+    environment: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'ci-internal' || 'ci-external' }}
+    container: quay.io/klape/llm-d-ci-driver@sha256:acb89038867bf5c833f433614cd36cf792b52100be0c49f0b54701cf6799970b
+    timeout-minutes: 150
+    env:
+      LWE_NAME: e2e-${{ github.event.pull_request.number }}-hs-${{ github.run_number }}-${{ github.run_attempt }}
+      LWE_MODE: HyperShift
+    steps:
+      - name: clone
+        run: |
+          set -eu
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
+          git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
+          git checkout --detach FETCH_HEAD
+      - name: environment up
+        run: |
+          set -eu
+          hack/mint-kubeconfig.sh /tmp/cluster.kc 14400
+          export KUBECONFIG=/tmp/cluster.kc
+          lwe up -mode "$LWE_MODE" -name "$LWE_NAME" -duration 4h -timeout 45m -cluster-queue "$LWE_CLUSTER_QUEUE" -label llm.redhat.com/application-profile=rhoai-ga
+          lwe kubeconfig -output /tmp/env.kc "$LWE_NAME"
+      - name: wait for platform
+        # The profile label makes the LWE operator register the hosted
+        # cluster with ArgoCD; the lwe-platform-rhoai-ga ApplicationSet
+        # deploys the rhoai-build-operator and its RHOAIBuild CR (3.5
+        # ga), which converges the RHOAI install (~21 min after the
+        # env is ready). CI platform-up is exactly this wait — nothing
+        # else. The suite's prereq asserts the CRD, so it must exist
+        # before the suite starts.
+        run: |
+          set -eu
+          echo "waiting for the RHOAI GA platform (ArgoCD ApplicationSet)..."
+          timeout 2700 bash -c '
+            until kubectl --kubeconfig /tmp/env.kc get crd llminferenceservices.serving.kserve.io \
+                -o jsonpath="{.status.conditions[?(@.type==\"Established\")].status}" 2>/dev/null | grep -q True; do
+              sleep 30
+            done'
+          echo "platform CRD established"
+      - name: run suite
+        run: |
+          set -eu
+          uv sync --quiet --all-extras
+          uv run llm-d-e2e \
+            --manifest-repo https://github.com/opendatahub-io/inference-e2e-manifests.git \
+            --setup main \
+            --profile configs/profiles/all.yaml \
+            --kubeconfig /tmp/env.kc \
+            --mock \
+            --namespace "env-$LWE_NAME" \
+            -x -v
+      - name: environment down
+        if: always()
+        run: |
+          set -eu
+          hack/mint-kubeconfig.sh /tmp/cluster.kc 600 || exit 0
+          export KUBECONFIG=/tmp/cluster.kc
+          lwe down "$LWE_NAME" || true
