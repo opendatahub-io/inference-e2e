@@ -831,7 +831,11 @@ class Deployer:
         raise TimeoutError(f"{name} not ready after {timeout}s ({detail})")
 
     def _check_crashloop(self, name: str) -> list[str]:
-        """Return pod names in CrashLoopBackOff for this LLMInferenceService."""
+        """Return pod names in CrashLoopBackOff for this LLMInferenceService.
+
+        Init containers count too: a pod whose storage-initializer keeps failing stays in phase
+        Pending with ``Init:CrashLoopBackOff`` and would otherwise wait out the full timeout.
+        """
         output = self.kubectl(
             "get",
             "pods",
@@ -840,14 +844,19 @@ class Deployer:
             "-l",
             f"app.kubernetes.io/name={name}",
             "-o",
-            "jsonpath={range .items[*]}{.metadata.name}={.status.containerStatuses[*].state.waiting.reason} {end}",
+            "json",
             check=False,
         )
+        try:
+            pods = json.loads(output)["items"] if output.strip() else []
+        except (ValueError, KeyError):
+            return []
         crash_pods = []
-        for entry in output.strip().split() if output.strip() else []:
-            parts = entry.split("=", 1)
-            if len(parts) == 2 and "CrashLoopBackOff" in parts[1]:
-                crash_pods.append(parts[0])
+        for pod in pods:
+            status = pod.get("status", {})
+            statuses = status.get("initContainerStatuses", []) + status.get("containerStatuses", [])
+            if any(s.get("state", {}).get("waiting", {}).get("reason") == "CrashLoopBackOff" for s in statuses):
+                crash_pods.append(pod["metadata"]["name"])
         return crash_pods
 
     def _check_operator_image_issues(self) -> list[str]:
