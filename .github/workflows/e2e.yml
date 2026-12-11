@@ -8,8 +8,9 @@
 # Mode tiers follow the design's authority boundary: namespace mode runs
 # on every same-repo PR; vcluster and hypershift run only when a
 # maintainer applies their label (the label event itself triggers this
-# workflow). Fork PRs get no e2e at all — GitHub withholds the
-# OIDC_AUDIENCE secret the mint needs, which is the fork boundary.
+# workflow). Fork PRs run too: the audience is public config, and the
+# trust boundary is ok-to-test approval + the broker allowlist
+# (repo id + workflow ref), which refuses strangers' forks.
 name: e2e
 
 on:
@@ -35,7 +36,7 @@ env:
   # Where the minted SA has LWE rights; the lwe CLI reads this env
   # (same precedence as its -namespace flag). Deployment parameter,
   # not part of the credential.
-  LWE_NAMESPACE: ci-opendatahub-io-inference-e2e
+  LWE_NAMESPACE: ${{ github.repository == 'kylape/inference-e2e' && 'ci-kylape-inference-e2e' || 'ci-opendatahub-io-inference-e2e' }}
   # Kueue ClusterQueue backing every LWE the workflow provisions.
   LWE_CLUSTER_QUEUE: inference-workspaces
   # Currenly only needed for namespace mode
@@ -62,8 +63,6 @@ jobs:
           git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
           git checkout --detach FETCH_HEAD
       - name: environment up
-        env:
-          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
         run: |
           set -eu
           hack/mint-kubeconfig.sh /tmp/cluster.kc 14400
@@ -83,8 +82,6 @@ jobs:
             -x -v
       - name: environment down
         if: always()
-        env:
-          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
         run: |
           set -eu
           # Re-mint for teardown (the up-phase token may be near expiry
@@ -114,8 +111,6 @@ jobs:
           git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
           git checkout --detach FETCH_HEAD
       - name: environment up
-        env:
-          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
         run: |
           set -eu
           hack/mint-kubeconfig.sh /tmp/cluster.kc 14400
@@ -155,8 +150,6 @@ jobs:
             -x -v
       - name: environment down
         if: always()
-        env:
-          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
         run: |
           set -eu
           hack/mint-kubeconfig.sh /tmp/cluster.kc 600 || exit 0
@@ -185,8 +178,6 @@ jobs:
           git fetch --depth 1 origin "pull/${{ github.event.pull_request.number }}/head"
           git checkout --detach FETCH_HEAD
       - name: environment up
-        env:
-          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
         run: |
           set -eu
           hack/mint-kubeconfig.sh /tmp/cluster.kc 14400
@@ -224,8 +215,6 @@ jobs:
             -x -v
       - name: environment down
         if: always()
-        env:
-          OIDC_AUDIENCE: ${{ secrets.OIDC_AUDIENCE }}
         run: |
           set -eu
           hack/mint-kubeconfig.sh /tmp/cluster.kc 600 || exit 0
