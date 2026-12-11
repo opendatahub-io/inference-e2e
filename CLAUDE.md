@@ -123,6 +123,10 @@ Leftover LLMInferenceServices hold GPUs, so later test cases stay Pending. The s
 - **Persistent controller error**: `wait_for_ready()` polls the `Ready` condition's `reason` and `message`. If the same reason+message pair persists across 3 consecutive polls, it raises immediately. Changing reason/message indicates controller progress and polling continues.
 - **Operator image pull detection**: Both `test_01_prereq` and `wait_for_ready()` call `_check_operator_image_issues()`, scanning pods in `OPERATOR_NAMESPACES` for `ImagePullBackOff`/`ErrImagePull` states.
 
+### Failure diagnostics
+
+`conftest.py:pytest_runtest_makereport` runs `diagnostics.collect_diagnostics()` on each test case's first failing phase. It saves `kubectl get pods -o wide`, `describe pods`, events, the LLMInferenceServices and every container's logs (init containers and previous runs included) for the test namespace under `<report-dir>/diagnostics/<testcase>-<phase>/`, and adds the pod table and Warning events to the failure output. Collection is best effort: a failing kubectl call is written into its file instead of raising.
+
 ### Webhook and CRD transient error retry
 
 `deployer.py:_apply_with_webhook_retry()` wraps `kubectl apply` with retry logic for transient post-upgrade errors (webhook not ready, CRD not registered). Non-transient errors (bad fields, RBAC) are re-raised immediately.
