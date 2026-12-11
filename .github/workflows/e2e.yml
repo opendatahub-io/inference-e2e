@@ -48,7 +48,7 @@ jobs:
     if: github.event.action != 'labeled'
     runs-on: opendatahub-io-inference-e2e
     environment: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'ci-internal' || 'ci-external' }}
-    container: quay.io/klape/llm-d-ci-driver@sha256:403841d8c191a23854c37da14ca542bd536667a87b6f4cf48b9907ce099c5f53
+    container: quay.io/klape/llm-d-ci-driver@sha256:acb89038867bf5c833f433614cd36cf792b52100be0c49f0b54701cf6799970b
     timeout-minutes: 90
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-ns-${{ github.run_number }}-${{ github.run_attempt }}
@@ -100,7 +100,7 @@ jobs:
       (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'e2e-vcluster'))
     runs-on: opendatahub-io-inference-e2e
     environment: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'ci-internal' || 'ci-external' }}
-    container: quay.io/klape/llm-d-ci-driver@sha256:403841d8c191a23854c37da14ca542bd536667a87b6f4cf48b9907ce099c5f53
+    container: quay.io/klape/llm-d-ci-driver@sha256:acb89038867bf5c833f433614cd36cf792b52100be0c49f0b54701cf6799970b
     timeout-minutes: 150
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-vc-${{ github.run_number }}-${{ github.run_attempt }}
@@ -171,7 +171,7 @@ jobs:
       (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'e2e-hypershift'))
     runs-on: opendatahub-io-inference-e2e
     environment: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'ci-internal' || 'ci-external' }}
-    container: quay.io/klape/llm-d-ci-driver@sha256:403841d8c191a23854c37da14ca542bd536667a87b6f4cf48b9907ce099c5f53
+    container: quay.io/klape/llm-d-ci-driver@sha256:acb89038867bf5c833f433614cd36cf792b52100be0c49f0b54701cf6799970b
     timeout-minutes: 150
     env:
       LWE_NAME: e2e-${{ github.event.pull_request.number }}-hs-${{ github.run_number }}-${{ github.run_attempt }}
