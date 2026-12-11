@@ -14,6 +14,7 @@ container a Pending pod is stuck in.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -25,22 +26,24 @@ def collect_diagnostics(kubectl: Callable[..., str], namespace: str, out_dir: st
     """Write diagnostics for *namespace* to *out_dir*; return a short summary for the test report.
 
     *kubectl* is ``Deployer.kubectl``: it returns stdout and raises ``RuntimeError`` with stderr on failure,
-    ``subprocess.TimeoutExpired`` when the call hangs, or ``OSError`` when kubectl cannot be started.
+    ``subprocess.TimeoutExpired`` when the call hangs, ``OSError`` when kubectl cannot be started, or
+    ``UnicodeDecodeError`` when the output is not UTF-8 (a binary byte in a container log).
     """
     try:
         return _collect(kubectl, namespace, Path(out_dir))
-    except OSError as e:
-        # An unwritable report dir must not replace the test failure with a pytest INTERNALERROR.
-        return f"Diagnostics collection failed: {e}"
+    except Exception as e:  # noqa: BLE001 — this runs inside a pytest hook, where any exception is an INTERNALERROR
+        return f"Diagnostics collection failed: {e!r}"
 
 
 def _collect(kubectl: Callable[..., str], namespace: str, out: Path) -> str:
-    (out / "logs").mkdir(parents=True, exist_ok=True)
+    # The directory name repeats across runs; stale logs from a reused workspace would pass for this failure's.
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "logs").mkdir(parents=True)
 
     def run(*args: str) -> str:
         try:
             return kubectl(*args)
-        except (RuntimeError, subprocess.TimeoutExpired, OSError) as e:
+        except (RuntimeError, subprocess.TimeoutExpired, OSError, UnicodeDecodeError) as e:
             return f"ERROR: {e}"
 
     pods = run("get", "pods", "-n", namespace, "-o", "wide")
