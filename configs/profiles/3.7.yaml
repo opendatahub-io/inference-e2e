@@ -1,0 +1,16 @@
+name: "3.7"
+description: "RHOAI 3.7 conformance tests"
+platform: any
+testCases:
+  - single-gpu
+  - cache-aware
+  - flow-control
+  - flow-control-tokens
+  - pd
+  - lora-single
+  - lora-multi
+  - kv-offloading-cpu
+  - kv-offloading-tiered
+  - agentic-serving
+parallel: false
+timeout: 180m
