@@ -49,7 +49,6 @@ jobs:
     # Bare metal: the host's RHOAI and a100s. Real GPU work — the batch
     # testcase is simulator-based by design, so single-gpu-smoke runs
     # without --mock for a real-model GPU pass.
-    if: github.event.action != 'labeled'
     runs-on: opendatahub-io-inference-e2e
     environment: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'ci-internal' || 'ci-external' }}
     container: quay.io/klape/llm-d-ci-driver@sha256:acb89038867bf5c833f433614cd36cf792b52100be0c49f0b54701cf6799970b
