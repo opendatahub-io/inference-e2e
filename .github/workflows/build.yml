@@ -13,8 +13,9 @@ concurrency:
 
 jobs:
   check:
+    permissions: {}
     runs-on: opendatahub-io-inference-e2e
-    container: ghcr.io/astral-sh/uv:python3.11-bookworm
+    container: ghcr.io/astral-sh/uv@sha256:58683a39536f1f4ed2e1dd79cf155edccfb47731aba8964bd0312aac942126cf
     steps:
       - name: clone
         run: |
@@ -64,7 +65,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    container: quay.io/buildah/stable:v1.38.0
+    container: quay.io/buildah/stable@sha256:a66e0125a03ed7bf521d13457d3dc64b8468d7c66688afd63c7ab188c3026c1a
     steps:
       - name: fetch source
         # quay.io/buildah/stable ships curl and tar but no git (its

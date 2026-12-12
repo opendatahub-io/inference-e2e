@@ -87,11 +87,16 @@ def _require_gpu(
     *,
     skip_gpu_check: bool = False,
 ) -> None:
-    if skip_gpu_check or test_mode == "discover":
+    if test_mode == "discover":
         return
     if mock_mode:
         if tc.deployment.requires_gpu:
             pytest.skip(f"'{tc.name}' has requiresGpu set — cannot be validated in mock mode")
+        return
+    # --skip-gpu-check bypasses only the cluster GPU-*count* check,
+    # not the requiresGpu marker above: the simulator can never
+    # substitute for a real model on those cases.
+    if skip_gpu_check:
         return
     needed = deployer.manifest_gpu_needed(tc)
     if needed <= 0:

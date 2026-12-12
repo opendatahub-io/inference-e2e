@@ -17,10 +17,12 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
 
+# Push-triggered runs (opened/synchronize/reopened) share one group so a
+# new push supersedes the previous run. A label-triggered run gets its own
+# group per label so adding e2e-vcluster/hypershift does not cancel an
+# in-flight namespace run for the same PR.
 concurrency:
-  group: e2e-${{ github.event.pull_request.number }}
-  # true: a new push makes the previous run stale; environment down
-  # (if: always) cleans up, and the LWE expiration is the safety net.
+  group: e2e-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && format('-{0}', github.event.label.name) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -130,12 +132,15 @@ jobs:
         run: |
           set -eu
           echo "waiting for the RHAII platform (ArgoCD ApplicationSet)..."
+          # The env kubeconfig is namespaced-verb-only on serving.kserve.io
+          # (llminferenceservices); it cannot read the kserve CR or any
+          # cluster-scoped CRD. Gate on a namespaced list instead: it fails
+          # until the CRD is served, then passes on an empty or populated list.
           timeout 2400 bash -c '
-            until [ "$(kubectl --kubeconfig /tmp/env.kc get kserve default-kserve \
-              -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status}" 2>/dev/null)" = "True" ]; do
+            until kubectl --kubeconfig /tmp/env.kc get llminferenceservices -n "env-$LWE_NAME" -o name >/dev/null; do
               sleep 30
             done'
-          echo "platform ready (Kserve Ready=True)"
+          echo "platform ready (llminferenceservices CRD served)"
       - name: run suite
         run: |
           set -eu
@@ -195,12 +200,15 @@ jobs:
         run: |
           set -eu
           echo "waiting for the RHOAI GA platform (ArgoCD ApplicationSet)..."
+          # The env kubeconfig holds no CRD-read rights (apiextensions is
+          # cluster-scoped and the bound ClusterRole has no such rule).
+          # Gate on the namespaced served-type list instead: it errors until
+          # the CRD exists, then succeeds on an empty or populated list.
           timeout 2700 bash -c '
-            until kubectl --kubeconfig /tmp/env.kc get crd llminferenceservices.serving.kserve.io \
-                -o jsonpath="{.status.conditions[?(@.type==\"Established\")].status}" 2>/dev/null | grep -q True; do
+            until kubectl --kubeconfig /tmp/env.kc get llminferenceservices -n "env-$LWE_NAME" -o name >/dev/null; do
               sleep 30
             done'
-          echo "platform CRD established"
+          echo "platform CRD served (llminferenceservices listable in env namespace)"
       - name: run suite
         run: |
           set -eu
