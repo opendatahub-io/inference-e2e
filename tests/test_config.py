@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from conformance.config import (
+    TestProfile,
     chat_prompt_to_messages,
     iter_config_yamls,
     load_profile,
@@ -18,6 +19,7 @@ from conformance.config import (
     load_testcase,
     load_testcases_from_dir,
     parse_duration,
+    resolve_profiles,
 )
 from conformance.metrics import ScrapeResult, parse_prometheus, validate_flow_control, validate_scheduler
 
@@ -42,6 +44,27 @@ def test_load_profile():
     profile = load_profile("configs/profiles/smoke.yaml")
     assert profile.name == "smoke"
     assert "single-gpu-smoke" in profile.test_cases
+
+
+def test_resolve_profiles_concatenates_in_order():
+    smoke = load_profile("configs/profiles/smoke.yaml")
+    maas = load_profile("configs/profiles/maas-3.6.yaml")
+    cases = resolve_profiles([smoke, maas], "configs/testcases")
+    assert [tc.name for tc in cases] == ["single-gpu-smoke", "maas-single-gpu"]
+
+
+def test_resolve_profiles_dedupes_by_name():
+    """A case named by two profiles appears once, at its first position."""
+    first = TestProfile(name="first", test_cases=["single-gpu-smoke", "single-gpu"])
+    second = TestProfile(name="second", test_cases=["single-gpu", "cache-aware"])
+    cases = resolve_profiles([first, second], "configs/testcases")
+    assert [tc.name for tc in cases] == ["single-gpu-smoke", "single-gpu", "cache-aware"]
+
+
+def test_resolve_profiles_drops_unknown_names():
+    profile = TestProfile(name="gaps", test_cases=["single-gpu-smoke", "no-such-case"])
+    cases = resolve_profiles([profile], "configs/testcases")
+    assert [tc.name for tc in cases] == ["single-gpu-smoke"]
 
 
 def test_load_all_testcases():
