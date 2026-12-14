@@ -138,15 +138,12 @@ jobs:
         run: |
           set -eu
           echo "waiting for the RHAII platform (ArgoCD ApplicationSet)..."
-          # The env kubeconfig is namespaced-verb-only on serving.kserve.io
-          # (llminferenceservices); it cannot read the kserve CR or any
-          # cluster-scoped CRD. Gate on a namespaced list instead: it fails
-          # until the CRD is served, then passes on an empty or populated list.
           timeout 2400 bash -c '
-            until kubectl --kubeconfig /tmp/env.kc get llminferenceservices -n "env-$LWE_NAME" -o name >/dev/null; do
+            until [ "$(kubectl --kubeconfig /tmp/env.kc get kserve default-kserve \
+              -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status}" 2>/dev/null)" = "True" ]; do
               sleep 30
             done'
-          echo "platform ready (llminferenceservices CRD served)"
+          echo "platform ready (Kserve Ready=True)"
       - name: run suite
         run: |
           set -eu
