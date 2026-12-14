@@ -159,6 +159,10 @@ def pytest_sessionfinish(session, exitstatus):
     (wrong profile, unreachable cluster, missing manifests), not a pass."""
     if exitstatus != 0:
         return
+    if session.config.option.collectonly:
+        # --collect-only intentionally executes nothing; failing the
+        # session would break tooling that relies on collection.
+        return
     reporter = session.config.pluginmanager.getplugin("terminalreporter")
     if reporter is None:
         return

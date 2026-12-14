@@ -13,6 +13,7 @@ KC="${1:?usage: mint-kubeconfig.sh <kubeconfig-path> [ttl-seconds]}"
 TTL="${2:-14400}"
 
 TOKEN=$(gha-token --ttl "$TTL")
+umask 077
 cat > "$KC" <<KCEOF
 apiVersion: v1
 kind: Config
@@ -32,3 +33,4 @@ contexts:
     user: e2e
 current-context: e2e
 KCEOF
+chmod 600 "$KC"
