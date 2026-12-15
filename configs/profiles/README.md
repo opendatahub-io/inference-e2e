@@ -11,10 +11,20 @@ uv run llm-d-e2e -p configs/profiles/smoke.yaml
 uv run llm-d-e2e --list-profiles
 ```
 
-`resolve_profile()` loads every YAML under `--testcase-dir`, then keeps only
-the names listed in `testCases` (unknown names are dropped silently).
+`--profile` accepts several comma-separated paths; the cases are
+concatenated in the given order and deduplicated by name (a case named
+by a later profile does not re-run or reorder):
 
-Prefer `-p` for CI / release suites; use `-t` when you need one or two cases.
+```bash
+uv run llm-d-e2e -p configs/profiles/3.6.yaml,configs/profiles/maas-3.6.yaml
+```
+
+`resolve_profiles()` loads every YAML under `--testcase-dir`, then keeps
+only the names listed in the profiles' `testCases` (unknown names are
+dropped silently).
+
+Prefer `-p` for CI / release suites; use `-t` when you need one or two
+cases. `--testcase` is ignored when `--profile` is set.
 
 ## Anatomy
 

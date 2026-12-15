@@ -39,7 +39,7 @@ def main():
 
     # Test selection
     parser.add_argument("--testcase", "-t", default="", help="Test case name(s), comma-separated")
-    parser.add_argument("--profile", "-p", default="", help="Profile YAML path")
+    parser.add_argument("--profile", "-p", default="", help="Profile YAML path(s), comma-separated")
     parser.add_argument("--testcase-dir", default="configs/testcases", help="Test case directory")
 
     # Cluster

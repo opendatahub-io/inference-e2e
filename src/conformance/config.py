@@ -15,7 +15,7 @@ Hierarchy (``configs/testcases/*.yaml`` → ``TestCase``):
   - ``cleanup`` — whether phase 99 deletes resources
 
 Profiles (``configs/profiles/*.yaml`` → ``TestProfile``) list test case
-names; ``resolve_profile`` / ``filter_by_names`` / ``load_testcases_from_dir``
+names; ``resolve_profiles`` / ``filter_by_names`` / ``load_testcases_from_dir``
 select which cases run. Directory loaders use ``iter_config_yamls`` (``.yaml`` /
 ``.yml`` only; skips ``README*`` so docs beside configs are ignored).
 ``chat_prompt_to_messages`` turns chatPrompts YAML entries into OpenAI message lists.
@@ -384,10 +384,23 @@ def load_profiles_from_dir(directory: str | Path) -> list[TestProfile]:
     return [load_profile(f) for f in iter_config_yamls(directory)]
 
 
-def resolve_profile(profile: TestProfile, testcase_dir: str | Path) -> list[TestCase]:
+def resolve_profiles(profiles: list[TestProfile], testcase_dir: str | Path) -> list[TestCase]:
+    """Resolve an ordered sequence of profiles into one deduplicated case list.
+
+    Cases keep first-occurrence order across the profile sequence: a name
+    listed by a later profile does not reorder or re-run. Unknown names are
+    dropped silently, same as a single profile.
+    """
     all_cases = load_testcases_from_dir(testcase_dir)
     by_name = {tc.name: tc for tc in all_cases}
-    return [by_name[name] for name in profile.test_cases if name in by_name]
+    resolved: list[TestCase] = []
+    seen: set[str] = set()
+    for profile in profiles:
+        for name in profile.test_cases:
+            if name in by_name and name not in seen:
+                resolved.append(by_name[name])
+                seen.add(name)
+    return resolved
 
 
 def filter_by_names(cases: list[TestCase], names: list[str]) -> list[TestCase]:
