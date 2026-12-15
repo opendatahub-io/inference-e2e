@@ -543,11 +543,23 @@ class Deployer:
         return stale
 
     def check_crd_exists(self, crd_name: str) -> bool:
+        """Best-effort check that a resource type is served, via a
+        namespaced list of it — the exact verb environment credentials
+        already hold. No CRD-read or discovery rights needed.
+
+        Resolution failures that mean absence ("the server doesn't have
+        a resource type") return False; RBAC failures mean we cannot
+        tell, and return True so the deploy step — the real authority —
+        decides with its own clear error if the type is truly missing.
+        """
+        plural, _, _ = crd_name.partition(".")
         try:
-            self.kubectl("get", "crd", crd_name)
+            self.kubectl("get", plural, "-n", self.namespace)
             return True
-        except RuntimeError:
-            return False
+        except RuntimeError as exc:
+            if "doesn't have a resource type" in str(exc):
+                return False
+            return True
 
     def check_resource_exists(self, kind: str, name: str) -> bool:
         try:
