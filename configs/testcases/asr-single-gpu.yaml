@@ -1,0 +1,38 @@
+name: asr-single-gpu
+description: "1 GPU ASR via /v1/audio/transcriptions"
+model:
+  name: openai/whisper-large-v3
+  uri: hf://openai/whisper-large-v3
+  displayName: whisper-large-v3-asr-single-gpu
+  category: multimodal-asr
+  cache:
+    enabled: true
+    storageSize: 10Gi
+    keepPVC: true
+    timeout: 15m
+deployment:
+  manifestPath: asr-single-gpu.yaml
+  requiresGpu: true
+  readyTimeout: 15m
+  resources:
+    cpu: "4"
+    memory: 32Gi
+    rdma: false
+validation:
+  healthEndpoint: /health
+  healthPort: 8000
+  healthScheme: HTTPS
+  inferenceCheck: false
+  timeout: 2m
+  retryAttempts: 3
+  retryInterval: 15s
+  multimodal:
+    enabled: true
+    modality: asr
+    audioFixture: testdata/asr-sample.wav
+    language: en
+  metricsCheck:
+    enabled: true
+    checkVLLM: true
+    checkScheduler: true
+cleanup: true

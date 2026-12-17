@@ -104,6 +104,20 @@ class MaaSCheck:
 
 
 @dataclass
+class MultimodalCheck:
+    """Modality-specific inference check disabled by default."""
+
+    enabled: bool = False
+    # Supported for now: asr. Other modalities are added with their clients/phases.
+    modality: str = ""
+    audio_fixture: str = ""
+    language: str = ""
+    prompt: str = ""
+    # Optional exact text; empty means only require a text field in the response.
+    expected_text: str = ""
+
+
+@dataclass
 class MultiPoolCheck:
     enabled: bool = False
     pools: list[dict] = field(default_factory=list)
@@ -210,6 +224,7 @@ class ValidateConfig:
     multi_pool: MultiPoolCheck | None = None
     benchmark: BenchmarkConfig = field(default_factory=BenchmarkConfig)
     maas: MaaSCheck = field(default_factory=MaaSCheck)
+    multimodal: MultimodalCheck = field(default_factory=MultimodalCheck)
 
 
 @dataclass
@@ -278,6 +293,8 @@ def _build(cls, data: dict | None):
             kwargs[snake_key] = _build(ValidateConfig, val) if val else ValidateConfig()
         elif "MaaSCheck" in str(hint):
             kwargs[snake_key] = _build(MaaSCheck, val) if val else MaaSCheck()
+        elif "MultimodalCheck" in str(hint):
+            kwargs[snake_key] = _build(MultimodalCheck, val) if val else MultimodalCheck()
         else:
             kwargs[snake_key] = val
     return cls(**kwargs)
