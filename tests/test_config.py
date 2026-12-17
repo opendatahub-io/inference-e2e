@@ -175,3 +175,13 @@ inference_extension_flow_control_request_queue_duration_seconds_count 1
     assert all(check.passed for check in scheduler_checks)
     assert any(check.name == "ready_endpoints" for check in scheduler_checks)
     assert all(check.passed for check in validate_flow_control([result]))
+
+
+def test_load_asr_testcase():
+    tc = load_testcase("configs/testcases/asr-single-gpu.yaml")
+    assert tc.name == "asr-single-gpu"
+    assert tc.validation.inference_check is False
+    assert tc.validation.multimodal.enabled is True
+    assert tc.validation.multimodal.modality == "asr"
+    assert tc.validation.multimodal.audio_fixture == "testdata/asr-sample.wav"
+    assert tc.validation.multimodal.language == "en"

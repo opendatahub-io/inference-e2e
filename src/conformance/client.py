@@ -16,6 +16,8 @@ model names).
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 
 
@@ -93,6 +95,28 @@ class LLMClient:
                 "temperature": temperature,
             },
         )
+        r.raise_for_status()
+        return r.json()
+
+    def transcription(
+        self,
+        model: str,
+        audio_path: str | Path,
+        *,
+        language: str = "",
+        prompt: str = "",
+        response_format: str = "json",
+    ) -> dict:
+        """Transcribe an audio file through the OpenAI-compatible endpoint."""
+        path = Path(audio_path)
+        data = {"model": model, "response_format": response_format}
+        if language:
+            data["language"] = language
+        if prompt:
+            data["prompt"] = prompt
+        with path.open("rb") as audio:
+            files = {"file": (path.name, audio, "application/octet-stream")}
+            r = self._client.post("/v1/audio/transcriptions", files=files, data=data)
         r.raise_for_status()
         return r.json()
 

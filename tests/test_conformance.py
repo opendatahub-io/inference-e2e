@@ -377,6 +377,32 @@ class LLMDPhases:
                 empty = [key for key in required if isinstance(arguments[key], str) and not arguments[key].strip()]
                 assert not empty, f"Tool '{name}' has empty required arguments: {empty}"
 
+    @pytest.mark.applies_when.with_args(
+        lambda tc: tc.validation.multimodal.enabled and tc.validation.multimodal.modality == "asr"
+    )
+    def test_09d_asr(self, client: LLMClient, tc: TestCase):
+        """Inference via OpenAI-compatible /v1/audio/transcriptions."""
+        path = Path(tc.validation.multimodal.audio_fixture)
+        fixture = path if path.is_absolute() else Path(__file__).resolve().parent.parent / path
+        assert fixture.is_file(), f"ASR audio fixture not found: {fixture}"
+        multimodal = tc.validation.multimodal
+        _log(f"Sending ASR fixture: {fixture}")
+        resp = client.transcription(
+            model=tc.model.name,
+            audio_path=fixture,
+            language=multimodal.language,
+            prompt=multimodal.prompt,
+        )
+        text = resp.get("text")
+        assert isinstance(text, str), f"ASR response has no text field: {resp}"
+        if multimodal.expected_text:
+            assert text == multimodal.expected_text, f"ASR text = {text!r}, want {multimodal.expected_text!r}"
+        usage = resp.get("usage")
+        assert isinstance(usage, dict), f"ASR response has no usage field: {resp}"
+        assert usage.get("type") == "duration", f"ASR usage type = {usage.get('type')!r}, want 'duration'"
+        assert isinstance(usage.get("seconds"), (int, float)), f"ASR usage has no numeric seconds: {usage}"
+        _log(f"ASR response: '{text[:80]}...' ({usage.get('seconds')}s)")
+
     @pytest.mark.applies_when.with_args(_metric("check_vllm"))
     def test_10_metrics_vllm(self, deployer: Deployer, scraper: Scraper, tc: TestCase, test_mode: str):
         """vLLM metrics should show successful requests."""

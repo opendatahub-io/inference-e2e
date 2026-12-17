@@ -128,3 +128,37 @@ def test_chat_without_tools_omits_tools_key(monkeypatch):
     c.chat(model="test-model", prompt="hello")
     assert "tools" not in captured["json"]
     c.close()
+
+
+def test_transcription_posts_multipart(monkeypatch, tmp_path):
+    """transcription() sends the audio file and model as multipart/form-data."""
+    captured = {}
+    audio = tmp_path / "sample.wav"
+    audio.write_bytes(b"RIFFsample")
+
+    def fake_post(url, files=None, data=None, **kwargs):
+        captured["url"] = url
+        captured["filename"] = files["file"][0]
+        captured["file_bytes"] = files["file"][1].read()
+        captured["data"] = data
+
+        class FakeResp:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"text": "hello", "usage": {"type": "duration", "seconds": 1}}
+
+        return FakeResp()
+
+    c = LLMClient(base_url="http://localhost:8000")
+    monkeypatch.setattr(c._client, "post", fake_post)
+    resp = c.transcription(model="whisper", audio_path=audio, language="en", prompt="hint")
+    assert captured["url"] == "/v1/audio/transcriptions"
+    assert captured["filename"] == "sample.wav"
+    assert captured["file_bytes"] == b"RIFFsample"
+    assert captured["data"] == {"model": "whisper", "response_format": "json", "language": "en", "prompt": "hint"}
+    assert resp["usage"]["type"] == "duration"
+    c.close()
