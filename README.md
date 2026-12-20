@@ -338,6 +338,62 @@ The benchmark adds three phases after the standard conformance checks:
 - **test_20** — GuideLLM benchmark (warmup + main run + threshold assertions)
 - **test_21** — Post-benchmark P/D metrics (validates NIXL transfers after load)
 
+## Compare Praxis and Envoy streaming latency
+
+Use two existing OpenAI-compatible routes to the same GPU model, llm-d EPP,
+and worker pool. Confirm the routes share those backends before running.
+Pass each route's base URL, including any model or namespace path prefix.
+For authenticated routes, set `PRAXIS_BEARER_TOKEN` and `ENVOY_BEARER_TOKEN`
+in the environment. Use `--ca-bundle` for a private cluster CA.
+
+```bash
+uv run llm-d-compare-ttft \
+  --praxis-url https://praxis.example.com/maas \
+  --envoy-url https://envoy.example.com/my-namespace/my-model \
+  --model my-model \
+  --output reports/gateway-ttft.json
+```
+
+If Praxis and Envoy expose the same backend under different names, use
+`--praxis-model` and `--envoy-model` to set their aliases. For MaaS, use the
+published `MaaSModelRef.status.resolvedModelAlias` on the MaaS route. Use a
+dedicated subscription with enough tokens for the full run, including
+warm-ups, long prompts, and generated output. The `maas-single-gpu` fixture's
+100-token-per-minute subscription is sized for its rate-limit check.
+
+The comparison warms both routes, then sends 20 short and 8 long prompt pairs
+at concurrency one, alternating which gateway goes first. Each long request
+uses a fresh vLLM cache salt. For a different model or workload, supply
+`--long-prompt-file` and use `--expected-long-prompt-tokens` to require the
+token count for that model's chat template.
+
+Short prompts can reuse the prefix cache. If both routes report different
+cached token counts for a measured pair, the report keeps both timings,
+excludes the pair from the latency summary, and fails the short profile.
+If one route reports a cache hit and the other omits its count, the report
+keeps both timings in the summary and flags the pair. When the short profile
+meets a supplied latency budget with such a pair, its status is `unverified`
+and the command exits nonzero. Warm-up pairs are outside the latency summary
+and may differ as the cache fills.
+
+The report records time to the first nonempty generated text, time to `[DONE]`,
+token counts, request errors, and each route's p50 and nearest-rank p95. With
+eight long pairs, p95 is the slowest measured request per route. Use
+`--build-info` to attach a JSON object with the release, pool and image digests.
+The command fails on incomplete streams, incompatible measurements, or
+reported completion counts above `--max-tokens`. Once a latency budget is
+agreed, set `--max-p95-increase-ms` to fail when Praxis p95 exceeds Envoy p95
+by more than that budget for either workload.
+
+For the long workload, `cold_prefill_verified` is true when all measured
+requests report zero cached tokens. Some vLLM versions omit the count even
+when it is zero. The report retains those measurements and records the missing
+counts as `null`. With a latency budget, a long workload that meets the timing
+target but lacks cache evidence has status `unverified` and returns a nonzero
+exit code. For workers that omit the count, collect a measurement-only report
+and confirm cold prefill separately with cache metrics from the isolated
+worker pool.
+
 ## MaaS Tests
 
 `maas-single-gpu` deploys `single-gpu` through Models-as-a-Service and, after the standard llm-d phases, checks the governed route: unauthenticated request → 401, API key creation → 201, authenticated inference → 200, subscription token rate limit → 429. Its manifest (`maas-single-gpu.yaml`) holds the LLMInferenceService bound to both `inference-gateway` and `maas-default-gateway` — the MaaS controller only governs routes on the MaaS gateway — plus its `MaaSModelRef`, `MaaSAuthPolicy`, and `MaaSSubscription`. MaaS phases live in `tests/maas/` and are deselected for test cases whose manifest declares no `MaaSModelRef`.
