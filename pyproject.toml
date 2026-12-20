@@ -14,6 +14,7 @@ dependencies = [
 
 [project.scripts]
 llm-d-e2e = "conformance.cli:main"
+llm-d-compare-ttft = "conformance.gateway_latency:main"
 
 [project.optional-dependencies]
 dev = ["ruff>=0.8"]

@@ -16,20 +16,25 @@ model names).
 
 from __future__ import annotations
 
+import ssl
+from contextlib import AbstractContextManager
+
 import httpx
 
 
 class LLMClient:
     """Health, model list, completions, and chat against an OpenAI-compatible base URL."""
 
-    def __init__(self, base_url: str, bearer_token: str = "", timeout: float = 120):
+    def __init__(
+        self, base_url: str, bearer_token: str = "", timeout: float = 120, *, verify: bool | ssl.SSLContext = False
+    ):
         headers = {}
         if bearer_token:
             headers["Authorization"] = f"Bearer {bearer_token}"
         self._client = httpx.Client(
             base_url=base_url,
             headers=headers,
-            verify=False,
+            verify=verify,
             timeout=timeout,
         )
 
@@ -45,6 +50,23 @@ class LLMClient:
         r = self._client.get("/v1/models")
         r.raise_for_status()
         return r.json()
+
+    def stream_chat(
+        self, model: str, prompt: str, *, max_tokens: int, request_id: str, cache_salt: str | None = None
+    ) -> AbstractContextManager[httpx.Response]:
+        """Open a one-choice chat stream with token usage for latency measurements."""
+        body: dict = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+            "temperature": 0,
+            "n": 1,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if cache_salt is not None:
+            body["cache_salt"] = cache_salt
+        return self._client.stream("POST", "/v1/chat/completions", json=body, headers={"X-Request-ID": request_id})
 
     def completions(self, model: str, prompt: str, max_tokens: int = 64, temperature: float = 0.1) -> dict:
         r = self._client.post(
